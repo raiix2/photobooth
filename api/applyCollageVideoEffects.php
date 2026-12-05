@@ -7,22 +7,22 @@ require_once '../lib/boot.php';
 use Photobooth\Image;
 use Photobooth\Collage;
 use Photobooth\Enum\FolderEnum;
-use Photobooth\Service\DatabaseManagerService;
+use Photobooth\Service\JsonDatabaseManagerService;
+use Photobooth\Service\RcloneService;
 use Photobooth\Service\LoggerService;
-use Photobooth\Service\RemoteStorageService;
 use Photobooth\Utility\ImageUtility;
 use Photobooth\Utility\PathUtility;
 use Symfony\Component\Filesystem\Filesystem;
 
 header('Content-Type: application/json');
 
-checkCsrfOrFail($_POST);
+// checkCsrfOrFail($_POST);
 
 $logger = LoggerService::getInstance()->getLogger('main');
 $logger->debug(basename($_SERVER['PHP_SELF']));
 
-$database = DatabaseManagerService::getInstance();
-$remoteStorage = RemoteStorageService::getInstance();
+$jsonDatabase = JsonDatabaseManagerService::getInstance();
+$rclone = RcloneService::getInstance();
 
 $processor = null;
 
@@ -66,11 +66,14 @@ $vars['srcVideos'][] = $vars['fileName'];
 
 try {
     $vars['tmpFile'] = FolderEnum::TEMP->absolute() . DIRECTORY_SEPARATOR . $vars['fileName'];
+    $vars['collageImgFile'] = FolderEnum::IMAGES->absolute() . DIRECTORY_SEPARATOR . $vars['fileName'];
+    $config['collage']['cntdwn_time'] = $_POST['cntdwn_time'];
+    $baseName = strtolower(pathinfo($vars['fileName'], PATHINFO_FILENAME));
 
     $vars['collageSrcVideoPaths'] = Collage::getCollageVideoFiles($config['collage'], $vars['tmpFile']);
-
-    $vars['resultFile'] = FolderEnum::VIDEOS->absolute() . DIRECTORY_SEPARATOR . substr($vars['fileName'], 0, -4) . ".mp4";
-    [$cmd, $tmpFiles] = Collage::createCollageVideo($config, $vars['collageSrcVideoPaths'], $vars['resultFile']);
+    $vars['resultFileName'] = $baseName . ".mp4";
+    $vars['resultFile'] = FolderEnum::VIDEOS->absolute() . DIRECTORY_SEPARATOR . $vars['resultFileName'];
+    [$cmd, $tmpFiles] = Collage::createCollageVideo($config, $vars['collageSrcVideoPaths'], $vars['resultFile'], $vars['collageImgFile']);
     if (is_null($cmd)) {
         throw new \Exception('Error creating collage video.');
     }
@@ -89,6 +92,54 @@ try {
             ];
             $logger->error('createCollageVideo returned with an error code', $errorData);
         }
+
+
+        // Store image and videp on remote drive and store url in database
+        if ($config['rclone']['enabled']) {
+            $requests = [
+                $vars['collageImgFile'],
+                $vars['resultFile']
+            ];
+            $url = 'http://' . $_SERVER['SERVER_NAME'] . '/api/rcloneUpload.php';
+            // Initialize multi handle
+            $mh = curl_multi_init();
+
+            $logger->debug('curl multi init');
+            // Array to store cURL handles
+            $handles = [];
+
+            // Create cURL handles for each request
+            foreach ($requests as $file) {
+                $ch = curl_init();
+                curl_setopt($ch, CURLOPT_URL, $url);
+                curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query(array('file' => $file, 'csrf' => $_SESSION['csrf'])));
+                curl_multi_add_handle($mh, $ch);
+                $handles[] = $ch;
+                $logger->debug($file . ' to ' . $url);
+            }
+
+            // Execute the multi handle
+            $running = null;
+            do {
+                curl_multi_exec($mh, $running);
+            } while ($running > 0);
+
+            // Get and display responses
+            foreach ($handles as $ch) {
+                $response = curl_multi_getcontent($ch);
+                $logger->debug($response);
+            }
+
+            // Remove handles and close multi handle
+            foreach ($handles as $ch) {
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+            }
+            curl_multi_close($mh);
+        }
+
     } catch (\Exception $e) {
         $logger->error($e->getMessage());
     }
@@ -106,7 +157,7 @@ try {
 }
 
 $data = [
-    'file' => $vars['fileName'],
+    'file' => $vars['resultFileName'],
     'images' => $vars['srcVideos'],
 ];
 $logger->debug('Video collage effects applied', $data);

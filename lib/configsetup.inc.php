@@ -431,10 +431,15 @@ return [
         ],
         'event_enabled' => [
             'view' => 'basic',
-            'type' => 'checkbox',
+            'type' => 'select',
             'name' => 'event[enabled]',
             'data-theme-field' => 'true',
             'value' => $config['event']['enabled'],
+            'options' => [
+                'off' => 'Off',
+                'enabled' => 'Enabled',
+                'custom' => 'Custom',
+            ]
         ],
         'event_textLeft' => [
             'view' => 'basic',
@@ -2815,6 +2820,28 @@ return [
             'type' => 'checkbox',
             'name' => 'ftp[delete]',
             'value' => $config['ftp']['delete'],
+        ],
+    ],
+    'rclone' => [
+        'view' => 'advanced',
+        'enabled' => [
+            'view' => 'basic',
+            'type' => 'checkbox',
+            'name' => 'rclone[enabled]',
+            'value' => $config['rclone']['enabled'],
+        ],
+        'baseFolder' => [
+            'view' => 'advanced',
+            'type' => 'input',
+            'placeholder' => 'mysite',
+            'name' => 'rclone[baseFolder]',
+            'value' => $config['rclone']['baseFolder'],
+        ],
+        'delete' => [
+            'view' => 'advanced',
+            'type' => 'checkbox',
+            'name' => 'rclone[delete]',
+            'value' => $config['rclone']['delete'],
         ],
     ],
     'authentication' => [

@@ -11,8 +11,10 @@ use Photobooth\Enum\FolderEnum;
 use Photobooth\Enum\ImageFilterEnum;
 use Photobooth\Processor\ImageProcessor;
 use Photobooth\Service\DatabaseManagerService;
+use Photobooth\Service\JsonDatabaseManagerService;
 use Photobooth\Service\LoggerService;
 use Photobooth\Service\RemoteStorageService;
+use Photobooth\Service\RcloneService;
 use Photobooth\Utility\ImageUtility;
 use Photobooth\Utility\PathUtility;
 
@@ -24,7 +26,9 @@ $logger = LoggerService::getInstance()->getLogger('main');
 $logger->debug(basename($_SERVER['PHP_SELF']));
 
 $database = DatabaseManagerService::getInstance();
+$jsonDatabase = JsonDatabaseManagerService::getInstance();
 $remoteStorage = RemoteStorageService::getInstance();
+$rclone = RcloneService::getInstance();
 
 $processor = null;
 
@@ -345,6 +349,17 @@ try {
             }
         }
 
+        // Store image on remote drive and store url in database
+        if ($config['rclone']['enabled'] && !$vars['isCollage']) {
+            $logger->debug('Upload to remote drive: ' . $vars['resultFile']);
+            $baseName = strtolower(pathinfo($vars['resultFile'], PATHINFO_FILENAME));
+            $imageLink = $rclone->write($vars['resultFile']);
+            if ($config['database']['enabled']) {
+                $logger->debug(sprintf('Add to db %s : %s', $baseName, $imageLink));
+                $jsonDatabase->appendImageUrlToDB($baseName, $imageLink);
+            }
+        }
+
         // Change permissions
         $picture_permissions = $config['picture']['permissions'];
         if (!chmod($vars['resultFile'], (int)octdec($picture_permissions))) {
@@ -387,6 +402,8 @@ $data = [
     'file' => $vars['fileName'],
     'images' => $vars['srcImages'],
 ];
+
 $logger->debug('effects applied', $data);
 echo json_encode($data);
+
 exit();

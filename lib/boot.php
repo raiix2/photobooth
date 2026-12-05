@@ -5,12 +5,14 @@ use Photobooth\Service\ApplicationService;
 use Photobooth\Service\AssetService;
 use Photobooth\Service\ConfigurationService;
 use Photobooth\Service\DatabaseManagerService;
+use Photobooth\Service\JsonDatabaseManagerService;
 use Photobooth\Service\LanguageService;
 use Photobooth\Service\LoggerService;
 use Photobooth\Service\MailService;
 use Photobooth\Service\PrintManagerService;
 use Photobooth\Service\ProcessService;
 use Photobooth\Service\RemoteStorageService;
+use Photobooth\Service\RcloneService;
 use Photobooth\Service\SoundService;
 use Photobooth\Utility\FileUtility;
 use Photobooth\Utility\PathUtility;
@@ -168,9 +170,11 @@ $GLOBALS[SoundService::class] = new SoundService();
 $GLOBALS[LoggerService::class] = new LoggerService();
 $GLOBALS[PrintManagerService::class] = new PrintManagerService();
 $GLOBALS[DatabaseManagerService::class] = new DatabaseManagerService();
+$GLOBALS[JsonDatabaseManagerService::class] = new JsonDatabaseManagerService();
 $GLOBALS[MailService::class] = new MailService();
 $GLOBALS[ProcessService::class] = new ProcessService();
 $GLOBALS[RemoteStorageService::class] = new RemoteStorageService();
+$GLOBALS[RcloneService::class] = new RcloneService();
 
 $config = ConfigurationService::getInstance()->getConfiguration();
 // Collect errors; only display when dev loglevel > 0

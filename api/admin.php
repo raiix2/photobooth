@@ -10,7 +10,9 @@ use Photobooth\Enum\FolderEnum;
 use Photobooth\Environment;
 use Photobooth\Service\ConfigurationService;
 use Photobooth\Service\DatabaseManagerService;
+use Photobooth\Service\JsonDatabaseManagerService;
 use Photobooth\Service\ImageMetadataCacheService;
+use Photobooth\Service\RcloneService;
 use Photobooth\Service\LoggerService;
 use Photobooth\Service\MailService;
 use Photobooth\Service\PrintManagerService;
@@ -82,6 +84,17 @@ if ($action === 'reset') {
             unlink($database->databaseFile);
             $logger->debug($database->databaseFile . ' deleted.');
         }
+
+        // delete db.json
+        $database = JsonDatabaseManagerService::getInstance();
+        if (is_file($database->databaseFile)) {
+            // delete file
+            unlink($database->databaseFile);
+            $logger->debug($database->databaseFile . ' json deleted.');
+        }
+
+        // Delete off rclone drive
+        RcloneService::getInstance()->delete();
 
         // Clear gallery image metadata cache as media has been removed
         ImageMetadataCacheService::getInstance()->clear();
