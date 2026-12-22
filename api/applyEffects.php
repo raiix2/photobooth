@@ -72,6 +72,7 @@ try {
 
 $vars['isCollage'] = $_POST['style'] === 'collage';
 $vars['editSingleCollage'] = false;
+$vars['isCollageVideo'] = $_POST['collageVideo'] === true;
 $vars['isChroma'] = $_POST['style'] === 'chroma';
 
 $vars['srcImages'] = [];
@@ -347,18 +348,18 @@ try {
             if ($config['ftp']['create_webpage']) {
                 $remoteStorage->createWebpage();
             }
-        }
-
-        // Store image on remote drive and store url in database
-        if ($config['rclone']['enabled'] && !$vars['isCollage']) {
-            $logger->debug('Upload to remote drive: ' . $vars['resultFile']);
-            $baseName = strtolower(pathinfo($vars['resultFile'], PATHINFO_FILENAME));
-            $imageLink = $rclone->write($vars['resultFile']);
-            if ($config['database']['enabled']) {
-                $logger->debug(sprintf('Add to db %s : %s', $baseName, $imageLink));
-                $jsonDatabase->appendImageUrlToDB($baseName, $imageLink);
             }
-        }
+
+            // Store image on remote drive and store url in database
+            if ($config['rclone']['enabled'] && !$vars['isCollage']) {
+                $logger->debug('Upload to remote drive: ' . $vars['resultFile']);
+                $baseName = strtolower(pathinfo($vars['resultFile'], PATHINFO_FILENAME));
+                $imageLink = $rclone->write($vars['resultFile']);
+                if ($config['database']['enabled']) {
+                    $logger->debug(sprintf('Add to db %s : %s', $baseName, $imageLink));
+                    $jsonDatabase->appendImageUrlToDB($baseName, $imageLink);
+                }
+            }
 
         // Change permissions
         $picture_permissions = $config['picture']['permissions'];
@@ -393,6 +394,16 @@ try {
     echo json_encode(['error' => $e->getMessage()]);
     die();
 }
+            // Store image on remote drive and store url in database
+            if ($config['rclone']['enabled'] && $vars['isCollage']) {
+                $logger->debug('Upload to remote drive: ' . $vars['fileName']);
+                $baseName = strtolower(pathinfo($vars['fileName'], PATHINFO_FILENAME));
+                $imageLink = $rclone->write(FolderEnum::IMAGES->absolute() . DIRECTORY_SEPARATOR . $vars['fileName']);
+                if ($config['database']['enabled']) {
+                    $logger->debug(sprintf('Add to db %s : %s', $baseName, $imageLink));
+                    $jsonDatabase->appendImageUrlToDB($baseName, $imageLink);
+                }
+            }
 
 if (is_array($imageHandler->errorLog) && !empty($imageHandler->errorLog)) {
     $logger->error('Error', $imageHandler->errorLog);

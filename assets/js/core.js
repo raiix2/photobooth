@@ -1075,6 +1075,7 @@ const photoBooth = (function () {
                     file: result.file,
                     filter: imgFilter,
                     style: api.photoStyle,
+                    collageVideo: config.collage.video_enabled,
                     collageLayout: api.collageLayout,
                     collageLimit: api.collageLimit
                 }
