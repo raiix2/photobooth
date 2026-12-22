@@ -1,0 +1,2 @@
+#!/bin/bash
+    printf "y\ny\nn" | sudo -u www-data rclone config reconnect Photobooth:
