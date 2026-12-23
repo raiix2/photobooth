@@ -130,6 +130,9 @@ class PhotoboothCapture
 
         exec($cmd, $output, $returnValue);
 
+        $this->logger->debug('Capture CMD Output', [
+            'output' => $output,
+        ]);
         if ($returnValue && ($this->debugLevel > 1 || $this->style === 'video')) {
             $data = [
                 'error' => 'Capture command returned an error code.',
@@ -181,14 +184,15 @@ class PhotoboothCapture
      */
     public function capturePreviewStream(): void
     {
+        // Redirect stderr and run in background
+        $cmd = "flock -n /var/lock/capture-video.lock capture-preview-stream %s %s >/dev/null 2>&1 &";
+        $cmd = sprintf($cmd,  $this->previewUrl, $this->tmpFile);
+        
         $this->logger->debug('Capture preview stream', [
+            'CMD' => $cmd,
             'tmpFile' => $this->tmpFile,
         ]);
 
-        // Redirect stderr and run in background
-        $cmd = "ffmpeg -y -f mjpeg -use_wallclock_as_timestamps 1 -i %s -vf setpts=PTS-STARTPTS -vsync 0 -c:v libx264 -an %s > /dev/null 2>&1 &";
-        $cmd = sprintf($cmd,  $this->previewUrl, $this->tmpFile);
-        
         exec($cmd, $output, $returnValue);
 
         if ($returnValue && $this->debugLevel > 1) {

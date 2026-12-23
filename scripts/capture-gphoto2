@@ -17,7 +17,7 @@ HELP
 fi
 
 if [[ $# -eq 1 ]]; then
-  args="--set-config output=Off --capture-image-and-download --filename=$1"
+  args="--capture-image-and-download --filename=$1"
 elif [[ $# -gt 1 ]]; then
   args="$@"
 fi
@@ -26,9 +26,7 @@ if systemctl cat go2rtc.service >/dev/null; then
   HAS_GO2RTC=1
 fi
 
-killall -15 ffmpeg
-
+pkill -15 ffmpeg && while pgrep -l ffmpeg >/dev/null; do sleep 0.25; done;
 [[ -n "$HAS_GO2RTC" ]] && sudo systemctl stop go2rtc.service
-sleep 0.5
 gphoto2 $args
 [[ -n "$HAS_GO2RTC" ]] && sudo systemctl start go2rtc.service
