@@ -19,7 +19,13 @@ if ($filename) {
         echo 'Invalid filename.';
         exit();
     }
-    if ($config['rclone']['enabled']) {
+    $remoteStorageService = RemoteStorageService::getInstance();
+    // Video processing keeps videos, GIFs, collages and extracted frames local.
+    $videoOutput = preg_match('/\.(?:(?:gif|mp4|mov|webm)|mp4-(?:collage|[0-9]{2})\.jpg)$/iD', $filename) === 1;
+    if ($remoteStorageService->hasPublicUrl() && !$videoOutput) {
+        $url = $remoteStorageService->getPhotoUrl($filename);
+    } 
+    elseif ($config['rclone']['enabled']) {
         $jsonDatabase = JsonDatabaseManagerService::getInstance();
         $fileUrls = $jsonDatabase->getEntryFromDB(strtolower(pathinfo($filename, PATHINFO_FILENAME)));
         $linktype = (isset($_GET['link']) && in_array($_GET['link'], DatabaseUtility::VALID_LINKS)) ? $_GET['link'] : 'image';
@@ -42,8 +48,10 @@ if ($filename) {
         if ($config['qr']['append_filename']) {
             $url .= $filename;
         }
-        $url = PathUtility::getPublicPath($url, true);
     }
+
+    $url = PathUtility::getPublicPath($url, true);
+    
     try {
         $result = QrCodeUtility::create($url);
         header('Content-Type: ' . $result->getMimeType());

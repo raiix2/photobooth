@@ -26,7 +26,10 @@ if systemctl cat go2rtc.service >/dev/null; then
   HAS_GO2RTC=1
 fi
 
-pkill -15 ffmpeg && while pgrep -l ffmpeg >/dev/null; do sleep 0.25; done;
+pkill -15 ffmpeg && while pgrep -l ffmpeg >/dev/null; do sleep 0.2; done;
 [[ -n "$HAS_GO2RTC" ]] && sudo systemctl stop go2rtc.service
-gphoto2 $args
-[[ -n "$HAS_GO2RTC" ]] && sudo systemctl start go2rtc.service
+sleep 0.3
+timeout 10s gphoto2 $args
+capture_status=$?
+[[ -n "$HAS_GO2RTC" ]] && nohup sudo systemctl start go2rtc.service >/dev/null 2>&1 &
+exit "$capture_status"

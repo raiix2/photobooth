@@ -13,8 +13,13 @@ $config['mail']['password'] = 'secret';
 $config['login']['username'] = 'secret';
 $config['login']['password'] = 'secret';
 $config['login']['pin'] = 'secret';
+$config['print']['unlock_requires_pin'] = ($config['login']['rental_pin'] ?? '') !== '';
+unset($config['login']['rental_pin'], $config['ui']['custom_css']);
 $config['ftp']['username'] = 'secret';
 $config['ftp']['password'] = 'secret';
+unset($config['ftp']['private_key'], $config['ftp']['passphrase']);
+$config['ai']['api_key'] = 'secret';
+unset($config['ai']['cached_model_details']);
 
 if (!empty($config['logo']['path'])) {
     $config['logo']['path'] = PathUtility::getPublicPath($config['logo']['path']);
