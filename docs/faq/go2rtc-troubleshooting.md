@@ -32,7 +32,7 @@ If only `%s` is passed, it uses by default the following arguments:
 - on `rpicam-still`: `-n -q 100 -o %s`
 - on `fswebcam`: `--no-banner -d /dev/video0 -r 1280x720 %s`
 
-**Note:**: `%s` gets replaced by Photobooth with the corresponding path and filename.
+**Note:** `%s` gets replaced by Photobooth with the corresponding path and filename.
 
 Run `capture --help` inside your terminal to get information about the usage of the `capture` wrapper.
 
@@ -41,6 +41,19 @@ Run `capture --help` inside your terminal to get information about the usage of 
 That means: anything that works with the command `gphoto2` / `rpicam-still` / `fswebcam` will also work with capture, and the word can simply be replaced.
 
 What’s not covered there is a timing issue related to previewing via go2rtc.
+
+### When to configure preview start and stop commands
+
+If you use `capture %s` for photos, you can leave both preview command fields empty. The wrapper stops go2rtc during capture and starts it again afterward.
+
+If you want **Stop** in the Live Preview test to stop the go2rtc stream, set both fields under **Commands** in the Expert admin view.
+
+| Field | Command |
+| --- | --- |
+| Command to generate a live preview | `sudo -n systemctl start go2rtc.service` |
+| Command to kill live preview | `sudo -n systemctl stop go2rtc.service` |
+
+With only the stop command set, **Start** cannot bring go2rtc back up. Stopping the service also disconnects other devices watching its streams. These commands apply when go2rtc runs on the same machine as Photobooth. The Setup Wizard grants the web server user permission to run both commands when it installs go2rtc.
 
 ---
 
@@ -56,25 +69,33 @@ The preview is created using gphoto2 and streamed by go2rtc. In some rare cases,
 
 ### Error: Device is busy
 
-If the preview is running, the camera may be busy when trying to capture an image. This can lead to errors like "Device is busy" or "Could not claim the USB device". There is a bug in go2rtc startingF
-by version 1.9.10 which keeps the camera in use even after stopping the preview.
-Try to downgrade to version 1.9.9 as a workaround:
+If the preview is running, the camera may be busy when trying to capture an image. This can lead to errors like "Device is busy" or "Could not claim the USB device". There is a bug in upstream go2rtc starting with version 1.9.9 ([AlexxIT/go2rtc#2910](https://github.com/AlexxIT/go2rtc/issues/2910)) where active `exec:` streams are not gracefully stopped with `#killsignal` on shutdown, which can keep the camera locked.
 
+The health check on Photobooth’s welcome page shows the installed go2rtc version when it can read it. You can also check it from the terminal:
+
+```bash
+go2rtc -version
 ```
+
+(Alternatively open [http://localhost:1984/api](http://localhost:1984/api) and check the `version` field.)
+
+If you are running upstream `1.9.9` or newer (without the `-photobooth` suffix), switch to `1.11.1-photobooth` (fork build [`reloxx13/go2rtc v1.11.1-photobooth`](https://github.com/reloxx13/go2rtc/releases/tag/v1.11.1-photobooth), includes [AlexxIT/go2rtc#2911](https://github.com/AlexxIT/go2rtc/pull/2911), [#2912](https://github.com/AlexxIT/go2rtc/pull/2912), and [#2810](https://github.com/AlexxIT/go2rtc/pull/2810)) or downgrade to upstream version `1.9.8` as a workaround:
+
+```text
 sudo bash install-photobooth.sh
 choose 4 go2rtc
-choose 5 updat or downgrade go2rtc only
-chose 1.9.9
+choose 5 update or downgrade go2rtc only
+choose 1.11.1-photobooth (or 1.9.8)
 ```
 
 #### Delay capture
 
 We can use a tiny pause between stopping the preview and starting the capture to work around this:
-```ell
+```bash
 sudo wget -O /usr/local/bin/capture https://raw.githubusercontent.com/PhotoboothProject/photobooth/refs/heads/dev/scripts/capture-gphoto2
 sudo chmod +x /usr/local/bin/capture
 ```
-The updated wrapper includes a half-second pause after stopping the preview and before triggering the capture.
+The wrapper waits half a second after stopping the preview, then gives `gphoto2` up to 10 seconds to finish. It restarts go2rtc even if the capture times out.
 
 Now try again!
 
@@ -83,7 +104,7 @@ Didn’t work? Then continue...
 #### Force the camera to exit Live View
 
 It may be necessary to manually take the camera out of Live View mode. Adjust the capture command (this doesn't work with all cameras!):
-```ell
+```bash
 capture --set-config movie=0 --trigger-capture --wait-event-and-download=FILEADDED --filename=%s
 ```
 Now try again!
@@ -92,11 +113,11 @@ Didn’t work? Then continue...
 
 #### More alternative capture commands
 
-```ell
+```bash
 capture --trigger-capture --wait-event-and-download=FILEADDED --filename=%s
 ```
 Or:
-```ell
+```bash
 capture --wait-event=300ms --capture-image-and-download --filename=%s
 ```
 For some cameras, this can also noticeably speed up the capture process.
@@ -127,7 +148,7 @@ It might be needed to update the go2rtc configuration for personal needs or beca
 
 To allow adjustments of the config via web interface adjust the permissions:
 
-```ell
+```bash
 sudo chmod 755 /etc/go2rtc.yaml
 ```
 
@@ -138,13 +159,13 @@ Access go2rtc via [http://localhost:1984](http://localhost:1984).
 
 Open the corresponding configuration file with root privileges:
 
-```ell
+```bash
 sudo nano /etc/go2rtc.yaml
 ```
 
 Make your changes and save them, after that restart go2rtc to apply:
 
-```ell
+```bash
 sudo systemctl stop go2rtc
 sudo systemctl start go2rtc
 ```
@@ -159,7 +180,7 @@ While setting up go2rtc using the Photobooth Setup Wizard we're creating a defau
 
 Dont forget to restart go2rtc after changing the configuration!
 
-```ell
+```bash
 sudo systemctl stop go2rtc
 sudo systemctl start go2rtc
 ```

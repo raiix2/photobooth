@@ -1,13 +1,13 @@
 /* exported initPhotoSwipeFromDOM */
-/* globals photoBooth photoboothTools rotaryController remoteBuzzerClient csrf */
+/* globals photoBooth photoboothTools rotaryController remoteBuzzerClient */
 
-// eslint-disable-next-line no-unused-vars
 let globalGalleryHandle;
 
 // eslint-disable-next-line no-unused-vars
 function initPhotoSwipeFromDOM(gallerySelector) {
     let ssTimeOut,
         ssRunning = false;
+    let deletePending = false;
 
     const ssDelay = config.gallery.pictureTime,
         ssButtonClass = '.pswp__button--playpause',
@@ -16,7 +16,93 @@ function initPhotoSwipeFromDOM(gallerySelector) {
         actionTap = config.pswp.tapAction === 'none' ? false : config.pswp.tapAction,
         actionDoubleTap = config.pswp.doubleTapAction === 'none' ? false : config.pswp.doubleTapAction;
 
+    function slideFilename(pswp) {
+        const { element, src } = pswp.currSlide.data;
+        return galleryFilename(element?.href ?? src);
+    }
+
+    function galleryFilename(url) {
+        return new URL(url, document.baseURI).pathname.split('/').pop();
+    }
+
+    function updateOpenGallery(isDeleted) {
+        const pswp = globalGalleryHandle?.pswp;
+        if (!pswp || pswp.isDestroying) {
+            return;
+        }
+        if (!pswp.opener.isOpen) {
+            pswp.on('openingAnimationEnd', () => updateOpenGallery(isDeleted));
+            return;
+        }
+        const dataSource = pswp.options.dataSource;
+        const items = dataSource.items;
+        const remaining = items.filter((item) => !isDeleted(item));
+        if (remaining.length === items.length) {
+            return;
+        }
+        if (remaining.length === 0) {
+            pswp.close();
+            return;
+        }
+
+        // Stop any pending swipe before rebuilding the holders, while preserving its destination.
+        const selectedIndex = pswp.potentialIndex;
+        pswp.goTo(pswp.currIndex);
+        const current = items[selectedIndex];
+        const fallback = pswp.options.loop ? remaining[0] : remaining.at(-1);
+        const next = isDeleted(current)
+            ? (items.slice(selectedIndex + 1).find((item) => !isDeleted(item)) ?? fallback)
+            : current;
+        const target = remaining.indexOf(next);
+        dataSource.items = remaining;
+        pswp.currIndex = pswp.potentialIndex = target;
+        pswp.animations.stopAllPan();
+        pswp.contentLoader.destroy();
+        pswp.mainScroll.itemHolders.forEach((holder, i) => pswp.setContent(holder, target + i - 1, true));
+        pswp.contentLoader.updateLazy();
+        pswp.dispatch('change');
+    }
+
+    function syncOpenGalleryWithTile(outputFile, originPswp) {
+        if (!originPswp || globalGalleryHandle?.pswp !== originPswp || originPswp.isDestroying) {
+            return;
+        }
+        if (!originPswp.opener.isOpen) {
+            originPswp.on('openingAnimationEnd', () => syncOpenGalleryWithTile(outputFile, originPswp));
+            return;
+        }
+        const updatedItems = $(gallerySelector).children('a').get();
+        const targetIndex = updatedItems.findIndex((tile) => galleryFilename(tile.href) === outputFile);
+        if (targetIndex === -1) {
+            return;
+        }
+        originPswp.goTo(originPswp.currIndex);
+        originPswp.options.dataSource.items = updatedItems;
+        originPswp.currIndex = originPswp.potentialIndex = targetIndex;
+        originPswp.animations.stopAllPan();
+        originPswp.contentLoader.destroy();
+        originPswp.mainScroll.itemHolders.forEach((holder, i) =>
+            originPswp.setContent(holder, targetIndex + i - 1, true)
+        );
+        originPswp.contentLoader.updateLazy();
+        originPswp.dispatch('change');
+    }
+
+    function removeDeletedImages(filenames) {
+        const deleted = new Set(filenames);
+        const isDeleted = (item) => deleted.has(galleryFilename(item?.href ?? item?.element?.href ?? item?.src));
+        const list = $(gallerySelector);
+        list.children('a')
+            .filter((_, item) => isDeleted(item))
+            .remove();
+        if (!list.children('a').length) {
+            $('<h1>').text(photoboothTools.getTranslation('gallery_no_image')).appendTo(list);
+        }
+        updateOpenGallery(isDeleted);
+    }
+
     const openPhotoSwipe = function (selector, galIndex) {
+        let aiJobActive = false;
         const gallery = new PhotoSwipeLightbox({
             mainClass: 'rotarygroup',
             gallery: selector,
@@ -58,6 +144,8 @@ function initPhotoSwipeFromDOM(gallerySelector) {
         });
 
         gallery.on('close', function () {
+            aiJobActive = false;
+            window.photoboothAi?.cancelGallery?.();
             photoboothTools.modal.close();
             if (ssRunning) {
                 setSlideshowState(ssButtonClass, false);
@@ -65,45 +153,16 @@ function initPhotoSwipeFromDOM(gallerySelector) {
             }
             if (typeof rotaryController !== 'undefined') {
                 setTimeout(() => {
-                    rotaryController.focusSet('#gallery');
+                    if ($('#gallery').hasClass('gallery--open')) {
+                        rotaryController.focusSet('#gallery');
+                    }
                 }, 300);
             }
         });
 
         gallery.on('uiRegister', function () {
-            // counter - 5, zoom button - 10, info - 15, close - 20.
-            const orderNumber = [7, 8, 9, 11, 12, 13, 14];
-
-            if (config.print.from_gallery && config.print.limit > 0) {
-                gallery.pswp.ui.registerElement({
-                    name: 'print-counter',
-                    order: 4,
-                    // eslint-disable-next-line no-unused-vars
-                    onInit: (el, pswp) => {
-                        $.ajax({
-                            method: 'GET',
-                            url: 'api/printDB.php',
-                            data: {
-                                action: 'getPrintCount',
-                                [csrf.key]: csrf.token
-                            },
-                            success: (data) => {
-                                el.innerText = photoboothTools.getTranslation('printed') + ' ' + data.count;
-                                if (data.locked) {
-                                    $('.pswp__print-counter').addClass('error');
-                                    $('.pswp__button--print').addClass('error');
-                                }
-                            },
-                            // eslint-disable-next-line no-unused-vars
-                            error: (jqXHR, textStatus) => {
-                                $('.pswp__print-counter').addClass('warning');
-                                el.innerText = photoboothTools.getTranslation('printed') + ' unknown';
-                                $('.pswp__button--print').addClass('warning');
-                            }
-                        });
-                    }
-                });
-            }
+            // counter - 5, preloader - 7 (margin-right: auto), ai - 7.1, zoom button - 10, info - 15, close - 20.
+            const orderNumber = [7.5, 8, 9, 11, 12, 13, 14, 16];
 
             if (config.pswp.caption) {
                 gallery.pswp.ui.registerElement({
@@ -126,6 +185,142 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                 });
             }
 
+            if (config.gallery?.enabled && config.ai && config.ai.enabled && config.ai.gallery_button) {
+                let checkSeq = 0;
+                let currentSlideAiTarget = null;
+
+                const setAiButtonState = (el, visible, target) => {
+                    currentSlideAiTarget = visible ? target : null;
+                    el.hidden = !visible;
+                    el.disabled = !visible;
+                    el.classList.toggle('is-hidden', !visible);
+                    el.classList.toggle('rotaryfocus', visible);
+                    if (!visible && el.classList.contains('focused')) {
+                        el.classList.remove('focused');
+                        if (
+                            typeof rotaryController !== 'undefined' &&
+                            typeof rotaryController.focusSet === 'function'
+                        ) {
+                            rotaryController.focusSet('.pswp');
+                        }
+                    }
+                };
+
+                const checkCurrentSlideAi = async (el, pswp) => {
+                    const seq = ++checkSeq;
+                    currentSlideAiTarget = null;
+                    if (!pswp || pswp.isDestroying || !pswp.currSlide) {
+                        setAiButtonState(el, false, null);
+                        return;
+                    }
+                    const filename = slideFilename(pswp);
+                    if (!filename || photoboothTools.isVideoFile(filename)) {
+                        setAiButtonState(el, false, null);
+                        return;
+                    }
+                    try {
+                        const res = await fetch(
+                            environment.publicFolders.api + '/galleryAi.php?file=' + encodeURIComponent(filename),
+                            {
+                                cache: 'no-store',
+                                credentials: 'same-origin'
+                            }
+                        );
+                        if (seq !== checkSeq || !pswp || pswp.isDestroying) {
+                            return;
+                        }
+                        if (!res.ok) {
+                            setAiButtonState(el, false, null);
+                            return;
+                        }
+                        const data = await res.json();
+                        if (seq !== checkSeq || !pswp || pswp.isDestroying) {
+                            return;
+                        }
+                        if (data && data.ok && data.enabled && data.available && data.originalFile) {
+                            setAiButtonState(el, true, {
+                                originalFile: String(data.originalFile),
+                                sourceStyle: data.sourceStyle === 'collage' ? 'collage' : 'photo'
+                            });
+                        } else {
+                            setAiButtonState(el, false, null);
+                        }
+                    } catch {
+                        if (seq === checkSeq) {
+                            setAiButtonState(el, false, null);
+                        }
+                    }
+                };
+
+                gallery.pswp.ui.registerElement({
+                    name: 'ai',
+                    ariaLabel: 'AI',
+                    order: 7.1,
+                    isButton: true,
+                    html:
+                        '<i class="' +
+                        ((config.icons && (config.icons.ai || config.icons.filter)) || 'fa fa-wand-magic-sparkles') +
+                        '"></i>',
+                    onInit: (el, pswp) => {
+                        setAiButtonState(el, false, null);
+                        pswp.on('change', () => {
+                            checkCurrentSlideAi(el, pswp);
+                        });
+                        if (pswp.currSlide) {
+                            checkCurrentSlideAi(el, pswp);
+                        }
+                    },
+                    onClick: (event, el) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (el.disabled || !currentSlideAiTarget || aiJobActive) {
+                            return;
+                        }
+                        if (
+                            typeof window.photoboothAi === 'undefined' ||
+                            typeof window.photoboothAi.openForGallery !== 'function'
+                        ) {
+                            return;
+                        }
+                        if (ssRunning) {
+                            setSlideshowState(ssButtonClass, false);
+                            $('.pswp__button--playpause i:first').toggleClass(config.icons.slideshow_toggle);
+                        }
+                        aiJobActive = true;
+                        const target = currentSlideAiTarget;
+                        const originPswp = gallery.pswp;
+                        window.photoboothAi.openForGallery({
+                            sourceFile: target.originalFile,
+                            sourceStyle: target.sourceStyle,
+                            onCancel: () => {
+                                aiJobActive = false;
+                            },
+                            onError: () => {
+                                aiJobActive = false;
+                            },
+                            onComplete: (outputFile, job) => {
+                                photoboothTools.refreshGalleryAiCount();
+                                if (
+                                    !outputFile ||
+                                    typeof photoBooth === 'undefined' ||
+                                    typeof photoBooth.addImage !== 'function'
+                                ) {
+                                    aiJobActive = false;
+                                    return;
+                                }
+                                photoBooth.addImage(outputFile, null, job && job.jobId, (tileEl) => {
+                                    aiJobActive = false;
+                                    if (!tileEl) {
+                                        return;
+                                    }
+                                    syncOpenGalleryWithTile(outputFile, originPswp);
+                                });
+                            }
+                        });
+                    }
+                });
+            }
+
             if (config.mail.enabled) {
                 gallery.pswp.ui.registerElement({
                     name: 'mail',
@@ -135,7 +330,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                     html: '<i class="' + config.icons.mail + '"></i>',
 
                     onClick: (event, el, pswp) => {
-                        photoBooth.showMailForm(pswp.currSlide.data.src.split('\\').pop().split('/').pop());
+                        photoBooth.showMailForm(slideFilename(pswp));
                     }
                 });
             }
@@ -147,6 +342,13 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                     order: orderNumber.shift(),
                     isButton: true,
                     html: '<i class="' + config.icons.print + '"></i>',
+                    onInit: (el) => {
+                        const counter = $('#gallery-print-count');
+                        $(el)
+                            .toggleClass('error', counter.hasClass('error'))
+                            .toggleClass('warning', counter.hasClass('warning'));
+                        photoboothTools.refreshGalleryPrintCount();
+                    },
 
                     onClick: async (event, el, pswp) => {
                         event.preventDefault();
@@ -155,7 +357,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                         if (photoboothTools.isPrinting) {
                             photoboothTools.console.log('Printing already in progress!');
                         } else {
-                            const img = pswp.currSlide.data.src.split('\\').pop().split('/').pop();
+                            const img = slideFilename(pswp);
 
                             const copies = config.print.max_multi === 1 ? 1 : await photoboothTools.askCopies();
 
@@ -194,9 +396,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                                     $('.pswp').append(qrWrapper);
                                 });
                                 qrImage.src =
-                                    environment.publicFolders.api +
-                                    '/qrcode.php?filename=' +
-                                    pswp.currSlide.data.src.split('\\').pop().split('/').pop();
+                                    environment.publicFolders.api + '/qrcode.php?filename=' + slideFilename(pswp);
                                 qrImage.alt = 'QR-Code';
                                 qrImage.classList.add('pswp-qrcode__image');
                                 qrWrapper.append(qrImage);
@@ -238,7 +438,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                     },
 
                     onClick: (event, el, pswp) => {
-                        const image = pswp.currSlide.data.src.split('\\').pop().split('/').pop();
+                        const image = slideFilename(pswp);
                         photoBooth.showQrCode(image);
                     }
                 });
@@ -254,10 +454,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
 
                     onInit: (el, pswp) => {
                         pswp.on('change', () => {
-                            el.href =
-                                environment.publicFolders.api +
-                                '/download.php?image=' +
-                                pswp.currSlide.data.src.split('\\').pop().split('/').pop();
+                            el.href = environment.publicFolders.api + '/download.php?image=' + slideFilename(pswp);
                         });
                     }
                 });
@@ -274,9 +471,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                     onInit: (el, pswp) => {
                         pswp.on('change', () => {
                             el.href =
-                                environment.publicFolders.chroma +
-                                '/chromakeying.php?filename=' +
-                                pswp.currSlide.data.src.split('\\').pop().split('/').pop();
+                                environment.publicFolders.chroma + '/chromakeying.php?filename=' + slideFilename(pswp);
                         });
                     }
                 });
@@ -309,15 +504,28 @@ function initPhotoSwipeFromDOM(gallerySelector) {
                     onClick: async (event, el, pswp) => {
                         event.preventDefault();
                         event.stopPropagation();
+                        if (deletePending) {
+                            return;
+                        }
+                        deletePending = true;
 
-                        const img = pswp.currSlide.data.src.split('\\').pop().split('/').pop();
+                        const img = slideFilename(pswp);
                         const msg = photoboothTools.getTranslation('really_delete_image');
                         const really = config.delete.no_request ? true : await photoboothTools.confirm(img + ' ' + msg);
-                        if (really) {
-                            photoBooth.deleteImage(img, () => {
-                                setTimeout(() => photoboothTools.reloadPage(), config.ui.notification_timeout * 1000);
-                            });
+                        if (!really) {
+                            deletePending = false;
+                            return;
                         }
+                        photoBooth.deleteImage(
+                            img,
+                            (data) => {
+                                deletePending = false;
+                                if (data.deletedImages?.length) {
+                                    removeDeletedImages(data.deletedImages);
+                                }
+                            },
+                            { stayOnPage: true }
+                        );
                     }
                 });
             }
@@ -325,6 +533,7 @@ function initPhotoSwipeFromDOM(gallerySelector) {
 
         gallery.on('afterInit', () => {
             $('.pswp__button').addClass('rotaryfocus');
+            $('.pswp__button--ai.is-hidden').removeClass('rotaryfocus');
             if (!config.no_request) {
                 $('.pswp__button--delete').removeClass('rotaryfocus');
             }
@@ -368,6 +577,8 @@ function initPhotoSwipeFromDOM(gallerySelector) {
             ssRunning = running;
             gotoNextSlide();
         }
+
+        gallery.isSlideshowRunning = () => ssRunning;
 
         return gallery;
     };
