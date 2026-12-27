@@ -19,7 +19,7 @@ class RcloneService
 
     public function executeCmd(string $cmd, ?string $fileName = null): array
     {
-        $storageFilePath = sprintf('Photobooth:%s', $this->config['baseFolder']);
+        $storageFilePath = sprintf('Photobooth:"%s"', $this->config['baseFolder']);
         $cmd = sprintf('rclone %s %s/%s', $cmd, $storageFilePath, (!is_null($fileName) ? $fileName : ""));
         exec($cmd, $output, $returnValue);
         $this->logger->debug('Cmd ' . $cmd);
