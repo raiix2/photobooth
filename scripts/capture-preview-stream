@@ -1,0 +1,5 @@
+#!/bin/bash
+
+ffmpeg -y -f mjpeg -use_wallclock_as_timestamps 1 -i $1 -vf setpts=PTS-STARTPTS -vsync 0 -c:v libx264 -an $2 > /dev/null 2>&1 &
+FFMPEG_PID=$!
+echo "$FFMPEG_PID" > /tmp/ffmpeg.pid

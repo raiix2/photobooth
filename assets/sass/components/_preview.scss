@@ -97,3 +97,7 @@
     background-image: var(--background-preview);
   }
 }
+
+#photo-loader img {
+  max-width: 100%;
+}

@@ -36,6 +36,7 @@ if ($config['preview']['showFrame'] && !empty($config['collage']['frame'])) {
 if ($config['preview']['showFrame'] && !empty($config['picture']['frame']) || $config['preview']['showFrame'] && !empty($config['collage']['frame'])) {
     echo ComponentUtility::renderButton('hideFrame', 'fa fa-eye-slash', 'hideFrame');
 }
+    echo ComponentUtility::renderButton('Take photo', 'fa fa-camera', 'takeTestPic');
 
 ?>
     </div>

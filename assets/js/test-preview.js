@@ -30,7 +30,8 @@ const photoboothPreviewTest = (function () {
         buttonStopPreview = $('[data-command="stopPreview"]'),
         buttonShowFramePicture = $('[data-command="showPictureFrame"]'),
         buttonShowFrameCollage = $('[data-command="showCollageFrame"]'),
-        buttonHideFrame = $('[data-command="hideFrame"]');
+        buttonHideFrame = $('[data-command="hideFrame"]'),
+        buttonTakeTestPic = $('[data-command="takeTestPic"]');
 
     let pid;
     let previewRunning = false;
@@ -38,6 +39,7 @@ const photoboothPreviewTest = (function () {
     api.startPreview = function () {
         photoboothTools.console.log('Starting preview...');
         previewRunning = true;
+        $('#photo-loader').empty();
         buttonStartPreview.hide();
         buttonStopPreview.show();
         previewNone.hide();
@@ -94,6 +96,52 @@ const photoboothPreviewTest = (function () {
         if (!keepalive) {
             buttonStartPreview.show();
         }
+    };
+
+    api.takeTestPic = function () {
+        $('#photo-loader').empty();
+        photoboothTools
+            .ajaxWithCsrf({
+                url: environment.publicFolders.api + '/capture.php',
+                method: 'POST',
+                data: {
+                    filter: 'None',
+                    style: 'photo'
+                },
+                timeout: 25000
+            })
+            .done(async (result) => {
+                try {
+                    previewNone.hide();
+                    if (result.error) {
+                        photoboothTools.console.logDev('Error while taking picture.');
+                    } else {
+                        const tempImageUrl = environment.publicFolders.tmp + '/' + result.file;
+                        photoboothTools.console.log(tempImageUrl);
+                        const loaderImg = $('#photo-loader');
+                        const imgElem = document.createElement('img');
+                        imgElem.src = tempImageUrl;
+                        loaderImg.append(imgElem);
+                    }
+                } catch (error) {
+                    photoboothTools.console.log('callTakePicApi.done: unexpected error:', error);
+                }
+            })
+            .fail(async (xhr, status, result) => {
+                try {
+                    if (photoboothTools.isCsrfErrorResponse(xhr)) {
+                        photoboothTools.handleCsrfMismatch(environment.publicFolders.api + '/capture.php');
+                        return;
+                    }
+                    if (result === null || result === undefined || typeof result === 'string') {
+                        result = { error: result || 'Unexpected error: result is null or undefined' };
+                    } else if (!result.error) {
+                        result.error = 'Unknown error occurred';
+                    }
+                } catch (error) {
+                    photoboothTools.console.log('Unexpected error in .fail block', error);
+                }
+            });
     };
 
     api.init = function () {
@@ -175,6 +223,12 @@ const photoboothPreviewTest = (function () {
         buttonShowFramePicture.show();
         buttonShowFrameCollage.show();
         buttonHideFrame.hide();
+    });
+
+    buttonTakeTestPic.on('click', (event) => {
+        event.preventDefault();
+        api.stopPreview(false);
+        api.takeTestPic();
     });
 
     previewVideo.on('loadedmetadata', (event) => {

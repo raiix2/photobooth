@@ -26,10 +26,21 @@ if systemctl cat go2rtc.service >/dev/null; then
   HAS_GO2RTC=1
 fi
 
-pkill -15 ffmpeg && while pgrep -l ffmpeg >/dev/null; do sleep 0.15; done;
+PID_FILE="/tmp/ffmpeg.pid"
+
+if [[ -s "$PID_FILE" ]]; then
+  HAS_PID=1
+  read -r PID < "$PID_FILE"
+  if [[ ! "$PID" =~ ^[1-9][0-9]*$ ]]; then
+    kill -INT "$PID" && pidwait -p "$PID"
+  fi
+
+fi
+
 [[ -n "$HAS_GO2RTC" ]] && sudo systemctl stop go2rtc.service
-sleep 0.2
+sleep 0.3
 timeout 10s gphoto2 $args
 capture_status=$?
 [[ -n "$HAS_GO2RTC" ]] && nohup sudo systemctl start go2rtc.service >/dev/null 2>&1 &
+[[ -n "$HAS_PID" ]] && rm -f "$PID_FILE"
 exit "$capture_status"
